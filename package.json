@@ -1,0 +1,33 @@
+{
+  "name": "figma-design-import",
+  "version": "0.1.0",
+  "description": "Convert websites to editable Figma designs with autolayout, components, and variants",
+  "main": "index.js",
+  "scripts": {
+    "build": "npm run build:plugin && npm run build:extension",
+    "build:plugin": "tsc -p tsconfig.plugin.json && tsc -p tsconfig.plugin-ui.json && npm run postbuild:plugin",
+    "postbuild:plugin": "sed -i '' '/Object.defineProperty(exports/d' figma-plugin/code.js && sed -i '' '1s/^\"use strict\";$//' figma-plugin/code.js",
+    "build:extension": "tsc -p tsconfig.extension.json",
+    "watch": "concurrently \"npm run watch:plugin\" \"npm run watch:extension\"",
+    "watch:plugin": "concurrently \"tsc -p tsconfig.plugin.json --watch\" \"tsc -p tsconfig.plugin-ui.json --watch\"",
+    "watch:extension": "tsc -p tsconfig.extension.json --watch",
+    "clean": "rm -rf dist"
+  },
+  "keywords": [
+    "figma",
+    "html",
+    "design",
+    "autolayout",
+    "chrome-extension"
+  ],
+  "author": "",
+  "license": "MIT",
+  "devDependencies": {
+    "@figma/plugin-typings": "^1.99.0",
+    "@types/chrome": "^0.0.268",
+    "@types/node": "^20.11.16",
+    "concurrently": "^8.2.2",
+    "typescript": "^5.3.3"
+  },
+  "dependencies": {}
+}

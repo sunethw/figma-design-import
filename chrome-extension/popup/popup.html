@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="UTF-8">
+    <title>HTML to Figma</title>
+    <link rel="stylesheet" href="popup.css">
+</head>
+
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🎨 HTML to Figma</h1>
+            <p class="subtitle">Capture and convert webpages</p>
+        </div>
+
+        <div class="url-section">
+            <div class="label">Current Page:</div>
+            <div class="url" id="currentUrl">Loading...</div>
+        </div>
+
+        <div class="actions">
+            <button class="btn btn-primary" id="captureBtn">
+                <span class="icon">📸</span>
+                Capture This Page
+            </button>
+        </div>
+
+        <div class="status hidden" id="status">
+            <div class="status-icon">⏳</div>
+            <div class="status-message" id="statusMessage">Capturing page...</div>
+        </div>
+
+        <div class="result hidden" id="result">
+            <div class="result-header">
+                <div class="result-icon">✓</div>
+                <div class="result-title">Capture Complete!</div>
+            </div>
+            <div class="result-stats" id="stats"></div>
+            <div class="result-actions">
+                <button class="btn btn-secondary" id="copyBtn">
+                    <span class="icon">📋</span>
+                    Copy JSON
+                </button>
+                <button class="btn btn-secondary" id="downloadBtn">
+                    <span class="icon">💾</span>
+                    Download
+                </button>
+            </div>
+        </div>
+
+        <div class="error hidden" id="error">
+            <div class="error-icon">⚠️</div>
+            <div class="error-message" id="errorMessage"></div>
+        </div>
+
+        <div class="footer">
+            <div class="instructions">
+                <strong>Next steps:</strong>
+                <ol>
+                    <li>Capture the page using the button above</li>
+                    <li>Copy the JSON data</li>
+                    <li>Open Figma and run the plugin</li>
+                    <li>Paste the JSON and import</li>
+                </ol>
+            </div>
+        </div>
+    </div>
+
+    <script src="popup.js"></script>
+</body>
+
+</html>

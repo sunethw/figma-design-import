@@ -1,0 +1,18 @@
+```json
+{
+    "extends": "./tsconfig.json",
+    "compilerOptions": {
+        "outDir": "./chrome-extension",
+        "rootDir": "./chrome-extension",
+        "lib": [
+            "ES2020",
+            "DOM"
+        ]
+    },
+    "include": [
+        "chrome-extension/**/*.ts"
+    ],
+    "exclude": [
+        "node_modules"
+    ]
+}

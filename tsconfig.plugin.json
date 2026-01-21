@@ -1,0 +1,21 @@
+{
+    "compilerOptions": {
+        "target": "ES2020",
+        "module": "None",
+        "outDir": "./figma-plugin",
+        "rootDir": ".",
+        "strict": true,
+        "esModuleInterop": false,
+        "skipLibCheck": true,
+        "forceConsistentCasingInFileNames": true
+    },
+    "include": [
+        "figma-plugin/code.ts",
+        "figma-plugin/globals.d.ts"
+    ],
+    "exclude": [
+        "node_modules",
+        "figma-plugin/ui.ts",
+        "figma-plugin/*.js"
+    ]
+}

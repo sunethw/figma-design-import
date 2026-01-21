@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# TypeScript
+*.tsbuildinfo
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+
+# Environment
+.env
+.env.local
+
+# Figma plugin specific
+figma-plugin/*.js
+figma-plugin/*.js.map
+
+# Chrome extension build
+chrome-extension/**/*.js
+chrome-extension/**/*.js.map
+!chrome-extension/manifest.json

@@ -1,0 +1,18 @@
+{
+    "extends": "./tsconfig.json",
+    "compilerOptions": {
+        "outDir": "./figma-plugin",
+        "rootDir": ".",
+        "lib": [
+            "ES2020",
+            "DOM"
+        ]
+    },
+    "include": [
+        "figma-plugin/ui.ts"
+    ],
+    "exclude": [
+        "node_modules",
+        "figma-plugin/*.js"
+    ]
+}
