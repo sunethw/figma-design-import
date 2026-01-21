@@ -25,14 +25,16 @@ type CapturedPage = {
 };
 
 interface ParsedNode {
+    id: string;
     tagName: string;
     type: string;
     children?: ParsedNode[];
-    attributes?: { class?: string;[key: string]: any };
+    attributes?: { [key: string]: any };
     styles?: { [key: string]: any };
     bounds?: { width: number; height: number; x: number; y: number };
     textContent?: string;
     svgString?: string;
+    imageBase64?: string;
 }
 
 interface ComponentGroup {
@@ -209,6 +211,34 @@ async function createNode(
     let node: SceneNode | null = null;
     let isMasterComponent = componentInfo && componentInfo.nodes[0] === parsedNode;
 
+    // Component Group lookup
+    const signature = getNodeSignature(parsedNode);
+    const componentGroup = componentGroups.find(g => g.signature === signature);
+    const isMasterNode = componentGroup && componentGroup.masterNode.id === parsedNode.id;
+    const hasExistingComponent = componentGroup && componentGroup.component;
+
+    // Handle Instances (If we already have a master component for this signature)
+    if (componentGroup && hasExistingComponent && !isMasterNode) {
+        try {
+            const instance = componentGroup.component!.createInstance();
+            instance.name = `${componentGroup.name} (Instance)`;
+
+            // Position instance
+            if (bounds) {
+                instance.x = Math.round(bounds.x - (parent as any).x || 0);
+                instance.y = Math.round(bounds.y - (parent as any).y || 0);
+            }
+
+            // TODO: Apply content overrides (Text, Images)
+            // findAndApplyOverrides(instance, parsedNode);
+
+            (parent as FrameNode).appendChild(instance);
+            return instance;
+        } catch (e) {
+            console.warn('[PLUGIN] Instance creation failed, falling back to frame:', e);
+        }
+    }
+
     // Handle SVG elements
     if (tagName === 'svg' && svgString) {
         try {
@@ -275,7 +305,7 @@ async function createNode(
         const hasPadding = styles.padding && (styles.padding.top > 0 || styles.padding.right > 0 || styles.padding.bottom > 0 || styles.padding.left > 0);
 
         // If it's a generic div with no visuals, no ID, no semantic tag, no layout info, no padding, and has children, prune it (flatten)
-        if (!hasVisuals && !isSemantic && !hasId && !isMasterComponent && !isLayoutContainer && !hasPadding && tagName.toLowerCase() === 'div' && children && children.length > 0) {
+        if (!hasVisuals && !isSemantic && !hasId && !isMasterNode && !isMasterComponent && !isLayoutContainer && !hasPadding && tagName.toLowerCase() === 'div' && children && children.length > 0) {
             // Flatten: Create children directly into parent
             for (const child of children) {
                 await createNode(child, parent, componentGroups);
@@ -283,7 +313,14 @@ async function createNode(
             return null;
         }
 
-        node = figma.createFrame();
+        // Create Master Component or Frame
+        if (isMasterNode) {
+            node = figma.createComponent();
+            componentGroup.component = node as ComponentNode;
+        } else {
+            node = figma.createFrame();
+        }
+
         node.name = getLayerName(parsedNode);
 
         // Apply frame styling
@@ -432,7 +469,7 @@ function getNodeSignature(node: ParsedNode): string {
     // 2. Class Names (Sorted)
     if (node.attributes && node.attributes.class) {
         const classes = node.attributes.class.split(' ')
-            .filter(c => c.trim().length > 0)
+            .filter((c: string) => c.trim().length > 0)
             .sort()
             .join('.');
         if (classes) {
@@ -459,8 +496,9 @@ function detectComponents(nodes: ParsedNode[]): ComponentGroup[] {
 
     // 1. Group by Signature
     for (const node of nodes) {
-        if (node.type === 'text') continue;
-        if (node.type === 'DOCUMENT' || node.type === 'PAGE') continue;
+        if (node.tagName === 'text' || node.tagName === 'TEXT') continue;
+        // Ignore very large nodes or the root
+        if (node.bounds && (node.bounds.width > 1200 || node.bounds.height > 1200)) continue;
 
         const signature = getNodeSignature(node);
 
@@ -506,7 +544,7 @@ function getLayerName(node: ParsedNode): string {
         } else if (node.attributes.class) {
             const classes = node.attributes.class.split(' ');
             // Filter for meaningful names
-            const semantic = classes.find(c =>
+            const semantic = classes.find((c: string) =>
                 !c.startsWith('css-') && !c.startsWith('mui-') && c.length > 2
             );
             if (semantic) name = semantic;
@@ -519,7 +557,7 @@ function getLayerName(node: ParsedNode): string {
 
     // Clean up name (CamelCase or Title Case)
     // Replace hyphens/underscores with spaces and capitalize
-    return name.replace(/[-_]/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+    return name.replace(/[-_]/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase());
 }
 
 function collectNodes(node: ParsedNode, collection: ParsedNode[]) {

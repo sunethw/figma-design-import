@@ -19,9 +19,19 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     return true; // Keep the message channel open for async response
 });
 
-/**
- * Main function to capture the entire page
- */
+interface ParsedNode {
+    id: string;
+    tagName: string;
+    type: string;
+    children?: ParsedNode[];
+    attributes?: { [key: string]: any };
+    styles?: { [key: string]: any };
+    bounds?: { width: number; height: number; x: number; y: number };
+    textContent?: string;
+    svgString?: string;
+    imageBase64?: string;
+}
+
 /**
  * Main function to capture the entire page
  */
@@ -61,7 +71,7 @@ function capturePage() {
 /**
  * Recursively parse a DOM node and its children
  */
-function parseNode(element, depth = 0) {
+function parseNode(element: any, depth = 0): ParsedNode | null {
     // Skip certain elements
     const tagName = element.tagName?.toLowerCase() || '';
     const ignoredElements = ['script', 'style', 'meta', 'link', 'title', 'head', 'noscript'];
@@ -80,13 +90,13 @@ function parseNode(element, depth = 0) {
     const bounds = element.getBoundingClientRect();
 
     // Build node object
-    const node = {
+    const node: ParsedNode = {
         id: generateId(),
-        type: element.nodeType === Node.TEXT_NODE ? 'text' : 'element',
+        type: element.nodeType === 3 ? 'text' : 'element', // Node.TEXT_NODE = 3
         tagName: tagName,
-        textContent: element.nodeType === Node.TEXT_NODE ? element.textContent : getDirectTextContent(element),
+        textContent: element.nodeType === 3 ? element.textContent || '' : getDirectTextContent(element),
         svgString: tagName === 'svg' ? element.outerHTML : undefined,
-        imageBase64: tagName === 'img' ? getImageData(element) : undefined,
+        imageBase64: tagName === 'img' ? (element as HTMLImageElement).currentSrc : undefined, // Placeholder for actual capture logic below
         bounds: {
             x: bounds.x,
             y: bounds.y,
@@ -98,17 +108,22 @@ function parseNode(element, depth = 0) {
         attributes: extractAttributes(element),
     };
 
+    // Re-apply imaging logic if it was in specialized capture
+    if (tagName === 'img') {
+        node.imageBase64 = getImageData(element as HTMLImageElement);
+    }
+
     // Parse children
     const children = Array.from(element.childNodes);
     for (const child of children) {
-        if (child.nodeType === Node.ELEMENT_NODE) {
+        if (child.nodeType === 1) { // Node.ELEMENT_NODE = 1
             const parsedChild = parseNode(child, depth + 1);
-            if (parsedChild) {
+            if (parsedChild && node.children) {
                 node.children.push(parsedChild);
             }
-        } else if (child.nodeType === Node.TEXT_NODE) {
+        } else if (child.nodeType === 3) { // Node.TEXT_NODE = 3
             const text = child.textContent?.trim();
-            if (text) {
+            if (text && node.children) {
                 // Calculate bounds using Range
                 const range = document.createRange();
                 range.selectNode(child);
