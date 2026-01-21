@@ -1,9 +1,9 @@
 {
     "compilerOptions": {
-        "target": "ES2020",
+        "target": "ES2017",
         "module": "None",
         "outDir": "./figma-plugin",
-        "rootDir": ".",
+        "rootDir": "./figma-plugin",
         "strict": true,
         "esModuleInterop": false,
         "skipLibCheck": true,
