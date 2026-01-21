@@ -2,6 +2,7 @@
  * Chrome Extension - Content Script
  * Injected into web pages to capture DOM and compute styles
  */
+/// <reference lib="dom" />
 
 // Listen for messages from the popup
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
@@ -110,7 +111,7 @@ function parseNode(element: any, depth = 0): ParsedNode | null {
 
     // Re-apply imaging logic if it was in specialized capture
     if (tagName === 'img') {
-        node.imageBase64 = getImageData(element as HTMLImageElement);
+        node.imageBase64 = getImageData(element as HTMLImageElement) || undefined;
     }
 
     // Parse children
@@ -126,7 +127,7 @@ function parseNode(element: any, depth = 0): ParsedNode | null {
             if (text && node.children) {
                 // Calculate bounds using Range
                 const range = document.createRange();
-                range.selectNode(child);
+                range.selectNode(child as Node);
                 const rect = range.getBoundingClientRect();
 
                 node.children.push({

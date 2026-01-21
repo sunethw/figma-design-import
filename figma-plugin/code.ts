@@ -172,7 +172,8 @@ async function loadFonts() {
 async function createNode(
     parsedNode: ParsedNode,
     parent: SceneNode,
-    componentGroups: ComponentGroup[] = []
+    componentGroups: ComponentGroup[] = [],
+    inComponentDefinition: boolean = false
 ): Promise<SceneNode | null> {
     if (!parsedNode) return null;
 
@@ -308,18 +309,13 @@ async function createNode(
         if (!hasVisuals && !isSemantic && !hasId && !isMasterNode && !isMasterComponent && !isLayoutContainer && !hasPadding && tagName.toLowerCase() === 'div' && children && children.length > 0) {
             // Flatten: Create children directly into parent
             for (const child of children) {
-                await createNode(child, parent, componentGroups);
+                await createNode(child, parent, componentGroups, inComponentDefinition);
             }
             return null;
         }
 
-        // Create Master Component or Frame
-        if (isMasterNode) {
-            node = figma.createComponent();
-            componentGroup.component = node as ComponentNode;
-        } else {
-            node = figma.createFrame();
-        }
+        // Create Frame (will be converted to master component later if applicable)
+        node = figma.createFrame();
 
         node.name = getLayerName(parsedNode);
 
@@ -378,13 +374,14 @@ async function createNode(
         // Recursion
         if (children && children.length > 0 &&
             ((node as any).type === 'FRAME' || (node as any).type === 'GROUP' || (node as any).type === 'COMPONENT' || (node as any).type === 'SECTION' || (node as any).type === 'INSTANCE')) {
+            const nextInComponentDefinition = inComponentDefinition || ((node as any).type === 'COMPONENT');
             for (const child of children) {
-                await createNode(child, node as FrameNode, componentGroups);
+                await createNode(child, node as FrameNode, componentGroups, nextInComponentDefinition);
             }
         }
 
-        // Convert to Component if Master
-        if (isMasterComponent && node.type === 'FRAME') {
+        // Convert to Component if Master (and NOT already in a component definition)
+        if (isMasterComponent && node.type === 'FRAME' && !inComponentDefinition) {
             const frameNode = node as FrameNode;
 
             // 1. Create the Master Component (Default location: Current Page)
