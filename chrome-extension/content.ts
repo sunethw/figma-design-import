@@ -22,15 +22,32 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 /**
  * Main function to capture the entire page
  */
+/**
+ * Main function to capture the entire page
+ */
 function capturePage() {
     const rootElement = document.body;
+
+    // Calculate full page height/width
+    const body = document.body;
+    const html = document.documentElement;
+
+    const fullHeight = Math.max(
+        body.scrollHeight, body.offsetHeight,
+        html.clientHeight, html.scrollHeight, html.offsetHeight
+    );
+
+    const fullWidth = Math.max(
+        body.scrollWidth, body.offsetWidth,
+        html.clientWidth, html.scrollWidth, html.offsetWidth
+    );
 
     const capturedPage = {
         url: window.location.href,
         title: document.title,
         viewport: {
-            width: window.innerWidth,
-            height: window.innerHeight,
+            width: fullWidth || window.innerWidth,
+            height: fullHeight || window.innerHeight,
         },
         rootNode: parseNode(rootElement),
         assets: captureAssets(),
@@ -68,6 +85,8 @@ function parseNode(element, depth = 0) {
         type: element.nodeType === Node.TEXT_NODE ? 'text' : 'element',
         tagName: tagName,
         textContent: element.nodeType === Node.TEXT_NODE ? element.textContent : getDirectTextContent(element),
+        svgString: tagName === 'svg' ? element.outerHTML : undefined,
+        imageBase64: tagName === 'img' ? getImageData(element) : undefined,
         bounds: {
             x: bounds.x,
             y: bounds.y,
@@ -154,6 +173,9 @@ function extractStyles(computedStyle) {
         alignItems: computedStyle.alignItems,
         alignContent: computedStyle.alignContent,
         flexWrap: computedStyle.flexWrap,
+        flexGrow: computedStyle.flexGrow,
+        flexShrink: computedStyle.flexShrink,
+        alignSelf: computedStyle.alignSelf,
         gap: computedStyle.gap,
         rowGap: computedStyle.rowGap,
         columnGap: computedStyle.columnGap,
@@ -303,6 +325,24 @@ function captureFonts() {
  */
 function generateId() {
     return `node-${Math.random().toString(36).substr(2, 9)}-${Date.now()}`;
+}
+
+/**
+ * Get base64 image data from img element
+ */
+function getImageData(img) {
+    try {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth || img.width;
+        canvas.height = img.naturalHeight || img.height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return null;
+        ctx.drawImage(img, 0, 0);
+        return canvas.toDataURL('image/png');
+    } catch (e) {
+        console.warn('Failed to capture image', e);
+        return null;
+    }
 }
 
 console.log('HTML to Figma content script loaded');

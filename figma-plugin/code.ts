@@ -108,10 +108,9 @@ async function handleImportJson(data: { json: string }) {
         // Create container
         const containerFrame = figma.createFrame();
         containerFrame.name = capturedPage.title || 'Imported Design';
-        containerFrame.resize(
-            capturedPage.viewport.width,
-            capturedPage.viewport.height
-        );
+        const width = 1512;
+        const height = Math.max(capturedPage.viewport.height, capturedPage.rootNode?.bounds?.height || 0);
+        containerFrame.resize(width, height);
         containerFrame.fills = [{ type: 'SOLID', color: { r: 1, g: 1, b: 1 } }];
         containerFrame.clipsContent = false; // Allow content to overflow
 
@@ -230,6 +229,28 @@ async function createNode(
             node.resize(bounds?.width || 10, bounds?.height || 10);
         }
     }
+    // Handle Image elements
+    else if ((tagName === 'img' || tagName === 'IMG') && (parsedNode as any).imageBase64) {
+        try {
+            const base64: string = (parsedNode as any).imageBase64;
+            // Clean base64 string
+            const data = base64.includes(',') ? base64.split(',')[1] : base64;
+            const image = figma.createImage(figma.base64Decode(data));
+
+            node = figma.createRectangle();
+            node.name = 'Image';
+            if (bounds) node.resize(bounds.width, bounds.height);
+            node.fills = [{
+                type: 'IMAGE',
+                imageHash: image.hash,
+                scaleMode: 'FILL'
+            }];
+        } catch (e) {
+            console.warn('Failed to create image', e);
+            node = figma.createRectangle();
+            node.name = 'Image (failed)';
+        }
+    }
     // Handle text nodes
     else if (textContent && textContent.trim() && (!children || children.length === 0)) {
         node = figma.createText();
@@ -242,17 +263,41 @@ async function createNode(
     }
     // Handle regular frames/containers
     else {
+        // Pruning Logic: Remove unnecessary wrapper divs
+        const hasVisuals = (styles.backgroundColor && styles.backgroundColor !== 'transparent' && styles.backgroundColor !== 'rgba(0, 0, 0, 0)') ||
+            (parseFloat(styles.borderWidth || '0') > 0) ||
+            styles.boxShadow ||
+            styles.backgroundImage;
+
+        const isSemantic = ['SECTION', 'NAV', 'HEADER', 'FOOTER', 'MAIN', 'ARTICLE', 'ASIDE', 'UL', 'LI', 'BUTTON', 'A'].includes(tagName.toUpperCase());
+        const hasId = parsedNode.attributes && parsedNode.attributes.id;
+        const isLayoutContainer = styles.display === 'flex' || styles.display === 'inline-flex' || styles.display === 'grid' || styles.display === 'inline-grid';
+        const hasPadding = styles.padding && (styles.padding.top > 0 || styles.padding.right > 0 || styles.padding.bottom > 0 || styles.padding.left > 0);
+
+        // If it's a generic div with no visuals, no ID, no semantic tag, no layout info, no padding, and has children, prune it (flatten)
+        if (!hasVisuals && !isSemantic && !hasId && !isMasterComponent && !isLayoutContainer && !hasPadding && tagName.toLowerCase() === 'div' && children && children.length > 0) {
+            // Flatten: Create children directly into parent
+            for (const child of children) {
+                await createNode(child, parent, componentGroups);
+            }
+            return null;
+        }
+
         node = figma.createFrame();
-        node.name = tagName || 'Frame';
+        node.name = getLayerName(parsedNode);
 
         // Apply frame styling
         applyFrameStyles(node as FrameNode, styles);
 
-        // Apply autolayout if flex container
-        if (styles.display === 'flex' || styles.display === 'inline-flex') {
-            // applyAutolayout(node as FrameNode, styles); // DISABLED: Causing layout scatter
+        // Clip Content Handling
+        if (styles.overflow === 'hidden' || styles.overflowX === 'hidden' || styles.overflowY === 'hidden') {
+            (node as FrameNode).clipsContent = true;
+        } else {
+            (node as FrameNode).clipsContent = false;
         }
     }
+
+
 
     if (node) {
         // Set position and size
@@ -286,6 +331,11 @@ async function createNode(
         // Add to parent
         if (parent.type === 'FRAME' || parent.type === 'GROUP' || parent.type === 'SECTION' || parent.type === 'COMPONENT' || parent.type === 'INSTANCE') {
             (parent as FrameNode).appendChild(node);
+
+            // Auto Layout constraints disabled for stability
+            // if (parent.type === 'FRAME' && (parent as FrameNode).layoutMode !== 'NONE') {
+            //     applyChildConstraints(node, styles, parent as FrameNode);
+            // }
         }
 
         // Recursion
@@ -444,15 +494,32 @@ function detectComponents(nodes: ParsedNode[]): ComponentGroup[] {
 }
 
 function generateComponentName(node: ParsedNode): string {
-    if (node.attributes && node.attributes.class) {
-        const classes = node.attributes.class.split(' ');
-        const priorityClass = classes.find(c => c.includes('Mui') || c.includes('btn') || c.includes('card'));
-        if (priorityClass) {
-            return priorityClass.replace(/Mui|root|Base|-/g, '');
+    return getLayerName(node);
+}
+
+function getLayerName(node: ParsedNode): string {
+    let name = '';
+
+    if (node.attributes) {
+        if (node.attributes.id) {
+            name = node.attributes.id;
+        } else if (node.attributes.class) {
+            const classes = node.attributes.class.split(' ');
+            // Filter for meaningful names
+            const semantic = classes.find(c =>
+                !c.startsWith('css-') && !c.startsWith('mui-') && c.length > 2
+            );
+            if (semantic) name = semantic;
         }
-        return classes[0];
     }
-    return node.tagName;
+
+    if (!name) {
+        name = node.tagName.toLowerCase();
+    }
+
+    // Clean up name (CamelCase or Title Case)
+    // Replace hyphens/underscores with spaces and capitalize
+    return name.replace(/[-_]/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 }
 
 function collectNodes(node: ParsedNode, collection: ParsedNode[]) {
@@ -528,19 +595,155 @@ function applyFrameStyles(frame: FrameNode, styles: any) {
 
     if (styles.borderRadius) {
         frame.cornerRadius = parseFloat(styles.borderRadius) || 0;
+    } else if (styles.borderTopLeftRadius) {
+        // Fallback to specific corners if general missing
+        // For simplicity in this V1 fix, taking the first non-zero or max
+        const r = parseFloat(styles.borderTopLeftRadius) || 0;
+        frame.cornerRadius = r;
+    }
+
+    // Border Handling
+    if (styles.borderStyle && styles.borderStyle !== 'none' && styles.borderStyle !== 'hidden') {
+        const width = parseFloat(styles.borderTopWidth || styles.borderWidth || '0');
+        if (width > 0) {
+            frame.strokeWeight = width;
+
+            const borderColor = parseColor(styles.borderTopColor || styles.borderColor || '#000000');
+            if (borderColor) {
+                frame.strokes = [{
+                    type: 'SOLID',
+                    color: { r: borderColor.r, g: borderColor.g, b: borderColor.b },
+                    opacity: borderColor.a || 1
+                }];
+            }
+
+            if (styles.borderStyle === 'dashed') {
+                frame.dashPattern = [width * 3, width * 3]; // Approximation
+            } else if (styles.borderStyle === 'dotted') {
+                frame.dashPattern = [width, width];
+            }
+        }
+    }
+
+    // Auto Layout Handling (Disabled for stabilization)
+    // applyAutoLayout(frame, styles);
+}
+
+function applyChildConstraints(node: SceneNode, styles: any, parent: FrameNode) {
+    if (parent.layoutMode === 'NONE') return;
+
+    try {
+        // Absolute Positioning
+        if (styles.position === 'absolute') {
+            (node as any).layoutPositioning = 'ABSOLUTE';
+        }
+
+        // Flex Grow -> layoutGrow
+        const flexGrow = parseFloat(styles.flexGrow) || 0;
+        if (flexGrow > 0) {
+            (node as any).layoutGrow = 1;
+        } else {
+            (node as any).layoutGrow = 0;
+        }
+
+        // Align Self -> layoutAlign
+        const alignSelf = styles.alignSelf || 'auto';
+        if (alignSelf === 'stretch') {
+            (node as any).layoutAlign = 'STRETCH';
+        } else if (alignSelf === 'center') {
+            (node as any).layoutAlign = 'CENTER';
+        } else if (alignSelf === 'flex-start' || alignSelf === 'start') {
+            (node as any).layoutAlign = 'MIN';
+        } else if (alignSelf === 'flex-end' || alignSelf === 'end') {
+            (node as any).layoutAlign = 'MAX';
+        } else {
+            // Improved Stretch Detection:
+            // Compare child width/height with parent's available space
+            const parentInnerWidth = parent.width - parent.paddingLeft - parent.paddingRight;
+            const parentInnerHeight = parent.height - parent.paddingTop - parent.paddingBottom;
+
+            const isFullWidth = Math.abs((node as any).width - parentInnerWidth) < 2;
+            const isFullHeight = Math.abs((node as any).height - parentInnerHeight) < 2;
+
+            if (parent.layoutMode === 'VERTICAL' && (styles.width === '100%' || isFullWidth)) {
+                (node as any).layoutAlign = 'STRETCH';
+            } else if (parent.layoutMode === 'HORIZONTAL' && (styles.height === '100%' || isFullHeight)) {
+                (node as any).layoutAlign = 'STRETCH';
+            } else {
+                (node as any).layoutAlign = 'INHERIT';
+            }
+        }
+
+    } catch (e) {
+        // Ignore errors for individual nodes
     }
 }
 
-function applyAutolayout(frame: FrameNode, styles: any) {
-    try {
-        const direction = styles.flexDirection || 'row';
-        frame.layoutMode = (direction.includes('column')) ? 'VERTICAL' : 'HORIZONTAL';
+function applyAutoLayout(frame: FrameNode, styles: any) {
+    const isFlex = styles.display === 'flex' || styles.display === 'inline-flex';
+    const isGrid = styles.display === 'grid' || styles.display === 'inline-grid';
 
-        if (styles.gap) {
-            frame.itemSpacing = parseFloat(styles.gap) || 0;
+    if (!isFlex && !isGrid) return;
+
+    try {
+        // Enforce Auto Layout
+        const direction = styles.flexDirection || 'row';
+        frame.layoutMode = direction.includes('column') ? 'VERTICAL' : 'HORIZONTAL';
+
+        // Padding
+        if (styles.padding) {
+            frame.paddingTop = Math.max(0, parseFloat(styles.padding.top) || 0);
+            frame.paddingRight = Math.max(0, parseFloat(styles.padding.right) || 0);
+            frame.paddingBottom = Math.max(0, parseFloat(styles.padding.bottom) || 0);
+            frame.paddingLeft = Math.max(0, parseFloat(styles.padding.left) || 0);
         }
+
+        // Gap / Spacing
+        if (styles.gap && styles.gap !== 'normal') {
+            frame.itemSpacing = parseFloat(styles.gap) || 0;
+        } else if (frame.layoutMode === 'VERTICAL' && styles.rowGap && styles.rowGap !== 'normal') {
+            frame.itemSpacing = parseFloat(styles.rowGap) || 0;
+        } else if (frame.layoutMode === 'HORIZONTAL' && styles.columnGap && styles.columnGap !== 'normal') {
+            frame.itemSpacing = parseFloat(styles.columnGap) || 0;
+        }
+
+        // Wrap
+        if (styles.flexWrap === 'wrap') {
+            (frame as any).layoutWrap = 'WRAP';
+        }
+
+        // Alignment - Primary Axis
+        const justify = styles.justifyContent || 'flex-start';
+        if (justify === 'center') {
+            frame.primaryAxisAlignItems = 'CENTER';
+        } else if (justify === 'flex-end' || justify === 'end') {
+            frame.primaryAxisAlignItems = 'MAX';
+        } else if (justify === 'space-between') {
+            frame.primaryAxisAlignItems = 'SPACE_BETWEEN';
+        } else {
+            frame.primaryAxisAlignItems = 'MIN';
+        }
+
+        // Alignment - Counter Axis
+        const align = styles.alignItems || 'flex-start';
+        if (align === 'center') {
+            frame.counterAxisAlignItems = 'CENTER';
+        } else if (align === 'flex-end' || align === 'end') {
+            frame.counterAxisAlignItems = 'MAX';
+        } else if (align === 'stretch') {
+            // Stretch is handled via counterAxisSizingMode = 'FIXED' and children layoutAlign = 'STRETCH'
+            // In Figma, counterAxisAlignItems doesn't have 'STRETCH', it's usually handled by children.
+            frame.counterAxisAlignItems = 'MIN';
+        } else {
+            frame.counterAxisAlignItems = 'MIN';
+        }
+
+        // Handle sizing constraints for children in future steps
+        // For now, setting layoutAlign/layoutGrow requires access to the children nodes
+        // which is handled during recursion in createNode.
+
     } catch (e) {
-        // ignore
+        console.warn('[PLUGIN] Auto Layout Error:', e);
     }
 }
 
